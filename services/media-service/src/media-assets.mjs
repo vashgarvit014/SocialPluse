@@ -9,13 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import sharp from 'sharp';
+import { validateUpload, sanitizeFilename, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from '../packages/media-validation/index.mjs';
 
-const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
-const VIDEO_MIMES = ['video/mp4', 'video/quicktime'];
-const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
-const VIDEO_EXTS = ['mp4', 'mov'];
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
 export const RETENTION_DAYS = 30;
 const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -63,31 +58,8 @@ export function createMediaAssetsStore(pool, root) {
     }
   }
 
-  function sniffKind(buf, mime) {
-    if (buf[0] === 0xff && buf[1] === 0xd8) return 'image';
-    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image';
-    if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image';
-    if (buf.toString('ascii', 4, 8) === 'ftyp') return mime === 'video/quicktime' || mime === 'video/mp4' ? 'video' : null;
-    return null;
-  }
 
-  function validateUpload(filename, mime, size, bytes) {
-    const ext = (filename.split('.').pop() || '').toLowerCase();
-    const isImage = IMAGE_MIMES.includes(mime) && IMAGE_EXTS.includes(ext);
-    const isVideo = VIDEO_MIMES.includes(mime) && VIDEO_EXTS.includes(ext);
-    if (!isImage && !isVideo) return { error: `Unsupported file type (${ext || 'unknown'}). Images: JPG, JPEG, PNG, WEBP. Videos: MP4, MOV.` };
-    const type = isVideo ? 'video' : 'image';
-    const cap = type === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-    if (size > cap || bytes.length > cap) return { error: `${filename}: ${type} too large. Max ${type === 'video' ? '50MB' : '10MB'}.` };
-    const sniffed = sniffKind(bytes, mime);
-    if (sniffed !== type) return { error: `${filename}: file content does not match its type. Please re-export and try again.` };
-    return { type };
-  }
 
-  function sanitizeFilename(raw) {
-    const base = String(raw || 'unnamed').split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
-    return base || 'unnamed';
-  }
 
   async function measure(bytes, type) {
     if (type !== 'image') return { width: null, height: null };
