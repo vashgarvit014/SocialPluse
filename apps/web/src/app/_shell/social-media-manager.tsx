@@ -24,6 +24,7 @@ import { SP_LOGO, STUDIO_MARK } from './brand-assets';
 import NotificationBell from '@/components/notifications/NotificationBell';
 import { SpIcon } from './sp-icons';
 import { DashboardHeroCoin } from './dashboard-hero-coin';
+import AnalyticsDashboard from './analytics-dashboard';
 
 // One copy of Canva's error-code -> human sentence map, shared by both places a
 // Canva failure can arrive (the ?error= query on a returned tab, and the
@@ -520,6 +521,11 @@ export default function SocialMediaManager({ initialTab = 'dashboard' }: { initi
   const [whapiLoading, setWhapiLoading] = useState(false);
   const [whapiGroups, setWhapiGroups] = useState<Array<{ id: string; name: string; participantsCount: number; type: string; source?: 'community' | 'group' }>>([]);
   const [whapiSelectedGroupId, setWhapiSelectedGroupId] = useState('');
+  // Set from WHAPI_DEFAULT_GROUP_ID on the server. Publishing aimed at
+  // whichever group happened to sort first, which on a personal account is a
+  // real community with hundreds of members.
+  const [whapiDefaultGroupId, setWhapiDefaultGroupId] = useState('');
+  const [whapiLockToDefault, setWhapiLockToDefault] = useState(false);
   // Multi-destination selection (communities + groups + chats). The picker
   // resolves each entry to a `sendId` at publish time — for a community that
   // is its announcement group, since Whapi rejects sends to a parent JID.
@@ -1068,9 +1074,19 @@ wizardState, activeTab, draftId, isCarousel, carouselSlideIds, carouselSlideCoun
         return next.size === prev.size ? prev : next;
       });
       // Keep the legacy single-select in sync for the scheduler path.
-      if (list.length && !whapiSelectedGroupId) {
-        const first = list.find((d) => d.type !== 'community') || list[0];
-        setWhapiSelectedGroupId(first.id);
+      if (list.length) {
+        // Functional update: loadWhapiGroups can resolve after this and would
+        // otherwise overwrite a selection the user had already made.
+        setWhapiSelectedGroupId((prev) => {
+          if (prev) return prev;
+          const configured = list.find((d) => d.id === whapiDefaultGroupId);
+          if (configured) return configured.id;
+          // A configured default that is not in this list means the right
+          // destination simply has not loaded yet. Selecting something else
+          // here is how publishing ended up in an unrelated community.
+          if (whapiDefaultGroupId) return prev;
+          return (list.find((d) => d.type !== 'community') || list[0]).id;
+        });
       }
       return list;
     } catch (e) {
@@ -1098,6 +1114,10 @@ wizardState, activeTab, draftId, isCarousel, carouselSlideIds, carouselSlideCoun
       // Communities is slow (8-22s for 13 subgroups fetches) — don't let it block groups.
       // If it fails, show groups anyway and warn.
       let commOk = commRes.ok && !!commData.success;
+      if (commOk) {
+        setWhapiDefaultGroupId(typeof commData.defaultGroupId === 'string' ? commData.defaultGroupId : '');
+        setWhapiLockToDefault(commData.lockToDefault === true);
+      }
       if (!commOk) {
         console.warn('[loadWhapiGroups] communities failed, showing groups only:', commData?.message || commRes.status);
       }
@@ -1160,9 +1180,15 @@ wizardState, activeTab, draftId, isCarousel, carouselSlideIds, carouselSlideCoun
       setWhapiGroups(groups);
       // Auto-select first sendable group if none selected (skip community parents only —
       // Whapi /groups list returns participants_count=0 for all groups, so count can't gate this)
-      if (groups.length && !whapiSelectedGroupId) {
-        const sendable = groups.find((g) => g.type !== 'community');
-        setWhapiSelectedGroupId((sendable || groups[0]).id);
+      if (groups.length) {
+        setWhapiSelectedGroupId((prev) => {
+          if (prev) return prev;
+          const configured = groups.find((g) => g.id === whapiDefaultGroupId);
+          if (configured) return configured.id;
+          // With no configured default, leave it unset rather than guessing a
+          // destination: an unintended group here is a real-world misfire.
+          return whapiDefaultGroupId ? prev : (groups.find((g) => g.type !== 'community') || groups[0]).id;
+        });
       }
       return groups;
     } catch (e) {
@@ -3373,13 +3399,27 @@ wizardState, activeTab, draftId, isCarousel, carouselSlideIds, carouselSlideCoun
           ? stripAllHashtags(platformData.caption)
           : stripAllHashtags(content);
         const attemptId = `ui_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}_whatsapp`;
-        console.log(`[publish] attempt ${attemptId} → whatsapp ${whapiSelectedGroupId.slice(0, 8)}...`);
+        // Publish where the user actually ticked. This path used to send
+        // whapiSelectedGroupId — a legacy single-select that only the
+        // auto-select blocks ever wrote — so the picker's choice was ignored
+        // and posts landed in whichever group happened to be first.
+        // sendId resolves a community to its announcement group, which is the
+        // only JID Whapi accepts for a community.
+        const waChosen = whapiDestinations.filter((d) => whapiSelectedDestinations.has(d.id));
+        const waTarget = waChosen[0]?.sendId || waChosen[0]?.id || whapiSelectedGroupId;
+        if (!waTarget) {
+          // continue, not break: this loop covers every selected platform and
+          // a missing WhatsApp target must not cancel LinkedIn/Facebook/Instagram.
+          results.push('whatsapp: Failed — choose a WhatsApp destination first');
+          continue;
+        }
+        console.log(`[publish] attempt ${attemptId} → whatsapp ${waTarget.slice(0, 8)}... (${waChosen[0]?.name || 'legacy selection'})`);
         try {
           const waMedia = publishMediaList.slice(0, 1);
           const res = await fetch('/api/whatsapp/publish', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ groupId: whapiSelectedGroupId, text: finalPublishContent, mediaList: waMedia, attemptId }),
+            body: JSON.stringify({ groupId: waTarget, text: finalPublishContent, mediaList: waMedia, attemptId }),
           });
           if (res.ok) {
             results.push('whatsapp: Success');
@@ -4391,88 +4431,7 @@ wizardState, activeTab, draftId, isCarousel, carouselSlideIds, carouselSlideCoun
         {/* Analytics */}
 
         {/* Analytics */}
-        {activeTab === 'analytics' && (
-          <div style={{ padding: '24px 32px', flex: 1, display: 'flex', flexDirection: 'column', gap: '24px', backgroundColor: '#f8fafc' }}>
-            {allPosts.length === 0 ? (
-              <div style={{ backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0', padding: '56px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '36px', opacity: 0.3 }}>📈</span>
-                <span style={{ fontSize: '14px', color: '#64748b', fontWeight: 500 }}>No analytics yet</span>
-                <span style={{ fontSize: '12px', color: '#94a3b8', maxWidth: '320px', textAlign: 'center' as const }}>Schedule and publish posts to see performance data here.</span>
-                <button
-                  onClick={() => goToTab('studio')}
-                  style={{ marginTop: '6px', padding: '10px 18px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, border: 'none', background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}
-                >Create your first post</button>
-              </div>
-            ) : (
-              <>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px' }}>
-                  {[
-                    { label: 'Total Posts', value: String(allPosts.length), color: '#6366f1' },
-                    { label: 'Published', value: String(publishedPosts.length), color: '#10b981' },
-                    { label: 'Pending', value: String(pendingPosts.length), color: '#f59e0b' },
-                    { label: 'Failed', value: String(failedPosts.length), color: '#ef4444' },
-                    { label: 'Success Rate', value: successRate === null ? '—' : `${successRate}%`, color: '#8b5cf6' },
-                  ].map(tile => (
-                    <div key={tile.label} style={{ backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0', padding: '18px 20px' }}>
-                      <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748b', marginBottom: '10px' }}>{tile.label}</div>
-                      <div style={{ fontSize: '26px', fontWeight: 700, color: tile.color, letterSpacing: '-0.02em' }}>{tile.value}</div>
-                    </div>
-                  ))}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
-                  {/* By status */}
-                  <div style={{ backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-                    <div style={{ padding: '16px 20px', borderBottom: '1px solid #f1f5f9', fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>By Status</div>
-                    <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                      {(['published', 'pending', 'failed', 'cancelled'] as const).map(status => {
-                        const count = allPosts.filter(p => p.status === status).length;
-                        const pct = allPosts.length ? Math.round((count / allPosts.length) * 100) : 0;
-                        const meta = statusMeta[status];
-                        return (
-                          <div key={status}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                              <span style={{ fontSize: '12px', color: '#334155', fontWeight: 500 }}>{meta.label}</span>
-                              <span style={{ fontSize: '12px', color: '#94a3b8' }}>{count}</span>
-                            </div>
-                            <div style={{ height: '8px', borderRadius: '4px', backgroundColor: '#f1f5f9', overflow: 'hidden' }}>
-                              <div style={{ height: '100%', width: `${pct}%`, borderRadius: '4px', backgroundColor: meta.color, transition: 'width 0.3s' }} />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* By platform */}
-                  <div style={{ backgroundColor: '#fff', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-                    <div style={{ padding: '16px 20px', borderBottom: '1px solid #f1f5f9', fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>By Platform</div>
-                    <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                      {Object.keys(platformCounts).length === 0 ? (
-                        <span style={{ fontSize: '12px', color: '#94a3b8' }}>No platform data yet</span>
-                      ) : (
-                        Object.entries(platformCounts).map(([platform, count]) => {
-                          const pct = Math.round((count / maxPlatformCount) * 100);
-                          return (
-                            <div key={platform}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                                <span style={{ fontSize: '12px', color: '#334155', fontWeight: 500, textTransform: 'capitalize' as const }}>{platform}</span>
-                                <span style={{ fontSize: '12px', color: '#94a3b8' }}>{count}</span>
-                              </div>
-                              <div style={{ height: '8px', borderRadius: '4px', backgroundColor: '#f1f5f9', overflow: 'hidden' }}>
-                                <div style={{ height: '100%', width: `${pct}%`, borderRadius: '4px', backgroundColor: platformColors[platform] || '#6366f1', transition: 'width 0.3s' }} />
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        {activeTab === 'analytics' && <AnalyticsDashboard />}
       </div>
 
       {/* Schedule Post Modal */}

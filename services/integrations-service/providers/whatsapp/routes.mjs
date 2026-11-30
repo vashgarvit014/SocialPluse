@@ -457,7 +457,12 @@ export function createWhatsAppRouter(pool) {
       if (!userId) return json(res, 401, { error: 'Unauthorized' });
       try {
         const communities = await service.getWhatsAppCommunities(userId);
-        return json(res, 200, { success: true, communities });
+        // The picker used to fall back to whichever group sorted first, which
+        // on a personal account is an unrelated real community. An explicit
+        // default keeps publishing aimed at one known destination.
+        const defaultGroupId = process.env.WHAPI_DEFAULT_GROUP_ID?.trim() || null;
+        const lockToDefault = String(process.env.WHAPI_LOCK_TO_DEFAULT || '').toLowerCase() === 'true';
+        return json(res, 200, { success: true, communities, defaultGroupId, lockToDefault });
       } catch (error) {
         return json(res, 502, { success: false, message: error instanceof Error ? error.message : 'WhatsApp communities could not be loaded.' });
       }
