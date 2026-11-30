@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { Pool, types } from 'pg';
 import { createLogger, requestPath } from '../packages/logger/index.mjs';
 import { verifyInternalSecret } from '../packages/service-auth/index.mjs';
+import { createAnalyticsStore } from '../packages/analytics/store.mjs';
+import { createAnalyticsSync } from '../packages/analytics/sync.mjs';
+import { youtubeConfig } from '../packages/youtube/index.mjs';
+import { createOverviewBuilder, platformReadiness, ANALYTICS_PLATFORMS } from '../packages/analytics/overview.mjs';
+import { buildReport, reportToCsv } from '../packages/analytics/reports.mjs';
 
 // analytics-service — logically owns the `ai_usage_log` table on the shared
 // Postgres instance (single-Postgres-server strategy: schema/table
@@ -20,6 +25,40 @@ import { verifyInternalSecret } from '../packages/service-auth/index.mjs';
 const PORT = Number(process.env.PORT || 4008);
 const INTERNAL_SECRET = process.env.INTERNAL_SERVICE_SECRET || '';
 const log = createLogger('analytics-service');
+
+const ANALYTICS_ENABLED = String(process.env.ANALYTICS_ENABLED ?? 'true').toLowerCase() !== 'false';
+const MANUAL_SYNC_COOLDOWN_MS = 60_000;
+const manualSyncAt = new Map();
+
+// What each platform can actually report with the scopes granted today.
+// Stated plainly so the dashboard never implies a metric exists when it does not.
+const PLATFORM_READINESS = [
+  { platform: 'youtube', state: 'AVAILABLE', label: 'Analytics available', detail: 'Views, likes and comments. Watch time needs an extra permission.' },
+  { platform: 'facebook', state: 'LIMITED', label: 'Limited analytics available', detail: 'Page engagement only; post reach needs read_insights.' },
+  { platform: 'instagram', state: 'PERMISSION_REQUIRED', label: 'Additional permission required', detail: 'instagram_manage_insights has not been granted.' },
+  { platform: 'linkedin', state: 'LIMITED', label: 'Limited by LinkedIn API access', detail: 'Member post analytics are restricted by LinkedIn.' },
+  { platform: 'whatsapp', state: 'OPERATIONAL', label: 'Operational metrics only', detail: 'Sends and failures; WhatsApp exposes no reach data.' },
+];
+
+
+const buildOverview = createOverviewBuilder({ query: (...args) => getPool().query(...args) });
+
+// Which platforms this user actually has live connections for, so readiness
+// distinguishes "disconnected" from "connected but restricted".
+async function connectedPlatforms(userId) {
+  const { rows } = await getPool().query(
+    `SELECT DISTINCT platform FROM platform_connections WHERE user_id = $1 AND disconnected_at IS NULL`,
+    [userId],
+  );
+  const live = new Set(rows.map((r) => r.platform));
+  return { facebook: live.has('facebook'), instagram: live.has('facebook'), linkedin: live.has('linkedin') };
+}
+
+function actorUserId(req) {
+  const id = req.headers['x-actor-user-id'];
+  return typeof id === 'string' && id ? id : null;
+}
+
 
 types.setTypeParser(types.builtins.TIMESTAMPTZ, (v) => (v === null ? null : new Date(v).toISOString()));
 types.setTypeParser(types.builtins.TIMESTAMP, (v) => (v === null ? null : new Date(v).toISOString()));
@@ -83,8 +122,86 @@ const server = http.createServer(async (req, res) => {
     log.info({ requestId, path: requestPath(req.url), method: req.method, status: res.statusCode, durationMs: Date.now() - start });
   });
 
+  const url = new URL(req.url, 'http://internal');
+
   if (req.url === '/health') {
     return send(res, 200, { service: 'analytics-service', status: 'ok', timestamp: new Date().toISOString() });
+  }
+
+  // --- social analytics -------------------------------------------------
+  // Every route derives the user from the gateway-supplied actor header and
+  // scopes all queries by it; no caller-supplied user id is ever honoured.
+  if (url.pathname === '/social/overview' && req.method === 'GET') {
+    if (!verifyInternalSecret(req, INTERNAL_SECRET)) {
+      return send(res, 401, { code: 'INTERNAL_UNAUTHORIZED', message: 'Missing or invalid internal service secret.' });
+    }
+    const userId = actorUserId(req);
+    if (!userId) return send(res, 401, { code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    if (!ANALYTICS_ENABLED) return send(res, 200, { enabled: false, platforms: [] });
+    // Date range is clamped: an unbounded window would scan the whole table.
+    const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 365);
+    const requested = (url.searchParams.get('platforms') || '').split(',').map((p) => p.trim()).filter(Boolean);
+    const platforms = requested.length ? requested.filter((p) => ANALYTICS_PLATFORMS.includes(p)) : ANALYTICS_PLATFORMS;
+    if (requested.length && !platforms.length) {
+      return send(res, 400, { code: 'INVALID_PLATFORM', message: 'Unknown platform filter.' });
+    }
+    try {
+      const connected = await connectedPlatforms(userId);
+      const data = await buildOverview(userId, { days, platforms });
+      return send(res, 200, { enabled: true, ...data, readiness: platformReadiness(connected) });
+    } catch (err) {
+      log.error({ requestId, event: 'analytics_overview_failed', message: err instanceof Error ? err.message : 'unknown' });
+      return send(res, 503, { code: 'ANALYTICS_UNAVAILABLE', message: 'Analytics are temporarily unavailable.' });
+    }
+  }
+
+  if (url.pathname === '/social/report' && req.method === 'GET') {
+    if (!verifyInternalSecret(req, INTERNAL_SECRET)) {
+      return send(res, 401, { code: 'INTERNAL_UNAUTHORIZED', message: 'Missing or invalid internal service secret.' });
+    }
+    const userId = actorUserId(req);
+    if (!userId) return send(res, 401, { code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    if (!ANALYTICS_ENABLED) return send(res, 503, { code: 'ANALYTICS_DISABLED', message: 'Analytics are turned off.' });
+    const period = ['weekly', 'monthly', 'custom'].includes(url.searchParams.get('period')) ? url.searchParams.get('period') : 'monthly';
+    const days = Math.min(Math.max(Number(url.searchParams.get('days')) || (period === 'weekly' ? 7 : 30), 1), 365);
+    try {
+      const data = await buildOverview(userId, { days, platforms: ANALYTICS_PLATFORMS });
+      const report = buildReport({ period, days, overview: data });
+      if (url.searchParams.get('format') === 'csv') {
+        res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="socialpulse-analytics-${period}.csv"` });
+        return res.end(reportToCsv(report));
+      }
+      return send(res, 200, { report });
+    } catch (err) {
+      log.error({ requestId, event: 'analytics_report_failed', message: err instanceof Error ? err.message : 'unknown' });
+      return send(res, 503, { code: 'ANALYTICS_UNAVAILABLE', message: 'Reports are temporarily unavailable.' });
+    }
+  }
+
+  if (url.pathname === '/social/sync' && req.method === 'POST') {
+    if (!verifyInternalSecret(req, INTERNAL_SECRET)) {
+      return send(res, 401, { code: 'INTERNAL_UNAUTHORIZED', message: 'Missing or invalid internal service secret.' });
+    }
+    const userId = actorUserId(req);
+    if (!userId) return send(res, 401, { code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    if (!ANALYTICS_ENABLED) return send(res, 503, { code: 'ANALYTICS_DISABLED', message: 'Analytics are turned off.' });
+    // Manual refresh is rate limited per user so the button cannot be used to
+    // hammer the provider and burn the shared quota.
+    const now = Date.now();
+    const last = manualSyncAt.get(userId) || 0;
+    if (now - last < MANUAL_SYNC_COOLDOWN_MS) {
+      return send(res, 429, { code: 'SYNC_COOLDOWN', message: 'Analytics were refreshed moments ago. Try again shortly.' });
+    }
+    manualSyncAt.set(userId, now);
+    try {
+      const sync = createAnalyticsSync(getPool(), { youtubeConfig: youtubeConfig() });
+      const result = await sync.syncAll(userId, { days: 90 });
+      const anyOk = Object.values(result).some((r) => r?.ok);
+      return send(res, anyOk ? 200 : 202, { ok: anyOk, results: result });
+    } catch (err) {
+      log.error({ requestId, event: 'analytics_sync_failed', message: err instanceof Error ? err.message : 'unknown' });
+      return send(res, 503, { code: 'ANALYTICS_UNAVAILABLE', message: 'Analytics sync is temporarily unavailable.' });
+    }
   }
 
   if (req.url === '/ai-usage' && req.method === 'GET') {

@@ -221,6 +221,22 @@ const YOUTUBE_ROUTES = new Map([
   ['/api/youtube/disconnect', { skipAuth: false }],
 ]);
 
+// Google Drive / OneDrive file import. Only the OAuth callback skips auth,
+// because the browser arrives back from the provider without a session header.
+const FILE_PROVIDER_ROUTES = new Map([
+  ['/api/googledrive/auth', { skipAuth: false }],
+  ['/api/googledrive/callback', { skipAuth: true }],
+  ['/api/googledrive/status', { skipAuth: false }],
+  ['/api/googledrive/import', { skipAuth: false }],
+  ['/api/googledrive/disconnect', { skipAuth: false }],
+  ['/api/onedrive/auth', { skipAuth: false }],
+  ['/api/onedrive/callback', { skipAuth: true }],
+  ['/api/onedrive/status', { skipAuth: false }],
+  ['/api/onedrive/files', { skipAuth: false }],
+  ['/api/onedrive/import', { skipAuth: false }],
+  ['/api/onedrive/disconnect', { skipAuth: false }],
+]);
+
 // WhatsApp/Whapi (Phase 3B, this round). All session-gated — no callback
 // equivalent here (QR pairing, not OAuth redirect). /api/whapi/groups and
 // /api/whapi/destinations deliberately absent — still Phase 3A passthrough/
@@ -467,6 +483,18 @@ const server = http.createServer(async (req, res) => {
 
   const pathnameOnly = req.url.split('?')[0];
 
+  // Social analytics belong to the signed-in user. They must be matched before
+  // the /api/analytics/* block below, which is SUPERADMIN-only because it
+  // serves AI cost telemetry.
+  if (['/api/analytics/social/overview', '/api/analytics/social/sync', '/api/analytics/social/report'].includes(pathnameOnly)) {
+    return proxyToService(req, res, requestId, {
+      name: 'analytics-social', baseUrl: ANALYTICS_SERVICE_URL, breaker: analyticsBreaker,
+      prefix: /^\/api\/analytics/, forwardCookie: false, skipAuth: false,
+      unavailableCode: 'ANALYTICS_UNAVAILABLE', unavailableMessage: 'Analytics are temporarily unavailable.',
+      timeoutMs: 60_000,
+    });
+  }
+
   if (req.url.startsWith('/api/analytics/')) {
     return proxyToService(req, res, requestId, {
       name: 'analytics', baseUrl: ANALYTICS_SERVICE_URL, breaker: analyticsBreaker,
@@ -589,6 +617,16 @@ const server = http.createServer(async (req, res) => {
       name: 'integrations-instagram', baseUrl: INTEGRATIONS_SERVICE_URL, breaker: instagramBreaker,
       prefix: /^\/api/, forwardCookie: true, skipAuth,
       unavailableCode: 'INTEGRATIONS_UNAVAILABLE', unavailableMessage: 'Platform connection is temporarily unavailable.',
+    });
+  }
+
+  if (FILE_PROVIDER_ROUTES.has(pathnameOnly)) {
+    const { skipAuth } = FILE_PROVIDER_ROUTES.get(pathnameOnly);
+    return proxyToService(req, res, requestId, {
+      name: 'integrations-file-import', baseUrl: INTEGRATIONS_SERVICE_URL, breaker: youtubeBreaker,
+      prefix: /^\/api/, forwardCookie: true, skipAuth,
+      unavailableCode: 'FILE_IMPORT_UNAVAILABLE', unavailableMessage: 'File import is temporarily unavailable.',
+      timeoutMs: 60_000,
     });
   }
 

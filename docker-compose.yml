@@ -105,6 +105,11 @@ services:
     container_name: socialpulse-analytics
     restart: unless-stopped
     environment:
+      ANALYTICS_ENABLED: ${ANALYTICS_ENABLED:-true}
+      # Needed to refresh the stored YouTube token during an analytics sync.
+      YOUTUBE_CLIENT_ID: ${YOUTUBE_CLIENT_ID}
+      YOUTUBE_CLIENT_SECRET: ${YOUTUBE_CLIENT_SECRET}
+      YOUTUBE_REDIRECT_URI: ${YOUTUBE_REDIRECT_URI:-https://socialpulse.dotstark.tech/api/youtube/callback}
       PORT: 4008
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
@@ -320,6 +325,21 @@ services:
       # has none configured, same as the monolith today.
       WHAPI_API_BASE: ${WHAPI_API_BASE}
       WHAPI_API_TOKEN: ${WHAPI_API_TOKEN}
+      WHAPI_DEFAULT_GROUP_ID: ${WHAPI_DEFAULT_GROUP_ID:-}
+      WHAPI_LOCK_TO_DEFAULT: ${WHAPI_LOCK_TO_DEFAULT:-false}
+      # Google Drive / OneDrive file import. Disabled until credentials exist;
+      # deliberately separate from YOUTUBE_* so YouTube consent is untouched.
+      GOOGLEDRIVE_CLIENT_ID: ${GOOGLEDRIVE_CLIENT_ID:-}
+      GOOGLEDRIVE_CLIENT_SECRET: ${GOOGLEDRIVE_CLIENT_SECRET:-}
+      GOOGLEDRIVE_API_KEY: ${GOOGLEDRIVE_API_KEY:-}
+      GOOGLEDRIVE_REDIRECT_URI: ${GOOGLEDRIVE_REDIRECT_URI:-https://socialpulse.dotstark.tech/api/googledrive/callback}
+      GOOGLEDRIVE_ENABLED: ${GOOGLEDRIVE_ENABLED:-false}
+      ONEDRIVE_CLIENT_ID: ${ONEDRIVE_CLIENT_ID:-}
+      ONEDRIVE_CLIENT_SECRET: ${ONEDRIVE_CLIENT_SECRET:-}
+      ONEDRIVE_REDIRECT_URI: ${ONEDRIVE_REDIRECT_URI:-https://socialpulse.dotstark.tech/api/onedrive/callback}
+      ONEDRIVE_TENANT: ${ONEDRIVE_TENANT:-common}
+      ONEDRIVE_ENABLED: ${ONEDRIVE_ENABLED:-false}
+      MEDIA_SERVICE_URL: ${MEDIA_SERVICE_URL:-http://media-service:4004}
     depends_on:
       db:
         condition: service_healthy

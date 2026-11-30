@@ -36,7 +36,14 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
-      - run: npm run build
+      # next/font/google downloads each family from Google Fonts at build time
+      # to self-host it, so the build carries a network dependency it cannot
+      # cache. That fetch fails intermittently on hosted runners and has failed
+      # this job on commits whose deploy-workflow build passed minutes later.
+      # One bounded retry turns a transient fetch failure into a slower pass;
+      # a genuine compile error still fails both attempts.
+      - name: Build (retried once for transient font fetches)
+        run: npm run build || { echo "build failed - retrying once"; rm -rf .next; npm run build; }
 
   build-superadmin:
     runs-on: ubuntu-latest

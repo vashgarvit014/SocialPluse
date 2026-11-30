@@ -230,7 +230,8 @@ async function migrate(client: PoolClient) {
   await client.query(`
     ALTER TABLE media_assets ADD CONSTRAINT media_assets_source_check CHECK (source IN (
       'UPLOAD', 'AI_GENERATED', 'CANVA_IMPORT', 'BRANDED', 'CAROUSEL', 'OTHER',
-      'AI', 'CANVA', 'SESSION'
+      'AI', 'CANVA', 'SESSION',
+      'GOOGLE_DRIVE_IMPORT', 'ONEDRIVE_IMPORT'
     ))
   `);
 
@@ -343,7 +344,7 @@ async function migrate(client: PoolClient) {
     CREATE TABLE IF NOT EXISTS platform_connections (
       id UUID PRIMARY KEY,
       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      platform TEXT NOT NULL CHECK (platform IN ('facebook', 'instagram', 'linkedin', 'canva', 'youtube')),
+      platform TEXT NOT NULL CHECK (platform IN ('facebook', 'instagram', 'linkedin', 'canva', 'youtube', 'googledrive', 'onedrive')),
       provider_user_id TEXT NOT NULL,
       display_name TEXT,
       email TEXT,
@@ -355,7 +356,7 @@ async function migrate(client: PoolClient) {
     )
   `);
   await client.query(`ALTER TABLE platform_connections DROP CONSTRAINT IF EXISTS platform_connections_platform_check`);
-  await client.query(`ALTER TABLE platform_connections ADD CONSTRAINT platform_connections_platform_check CHECK (platform IN ('facebook', 'instagram', 'linkedin', 'canva', 'youtube'))`);
+  await client.query(`ALTER TABLE platform_connections ADD CONSTRAINT platform_connections_platform_check CHECK (platform IN ('facebook', 'instagram', 'linkedin', 'canva', 'youtube', 'googledrive', 'onedrive'))`);
   // One provider account is connected to exactly one SocialPulse user.
   // Without this a second user could re-run OAuth for the same LinkedIn
   // member id and hijack the first user's connection row.

@@ -4,13 +4,15 @@ import { appendFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Pool } from 'pg';
 import { createLogger, requestPath } from '../packages/logger/index.mjs';
-import { verifyInternalSecret } from '../packages/service-auth/index.mjs';
+import { verifyInternalSecret, internalFetchHeaders } from '../packages/service-auth/index.mjs';
 import { createCanvaRouter } from '../providers/canva/routes.mjs';
 import { createLinkedInRouter } from '../providers/linkedin/routes.mjs';
 import { createFacebookRouter } from '../providers/facebook/routes.mjs';
 import { createInstagramRouter } from '../providers/instagram/routes.mjs';
 import { createWhatsAppRouter } from '../providers/whatsapp/routes.mjs';
 import { createYouTubeRouter } from '../providers/youtube/routes.mjs';
+import { createFileImportRouter } from '../providers/file-import/routes.mjs';
+import { googleDriveConfig, oneDriveConfig } from '../packages/file-providers/index.mjs';
 
 // integrations-service.
 //
@@ -57,6 +59,9 @@ const handleInstagramRoute = createInstagramRouter({ query: (...args) => getPool
 // (beginQrAttempt) — the other providers only ever call .query().
 const handleWhatsAppRoute = createWhatsAppRouter({ query: (...args) => getPool().query(...args), connect: (...args) => getPool().connect(...args) });
 const handleYouTubeRoute = createYouTubeRouter({ query: (...args) => getPool().query(...args) }, { log });
+const fileProviderDeps = { log, internalHeaders: internalFetchHeaders(INTERNAL_SECRET, 'file-import') };
+const handleGoogleDriveRoute = createFileImportRouter({ query: (...args) => getPool().query(...args) }, googleDriveConfig(), fileProviderDeps);
+const handleOneDriveRoute = createFileImportRouter({ query: (...args) => getPool().query(...args) }, oneDriveConfig(), fileProviderDeps);
 
 function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -171,6 +176,18 @@ const server = http.createServer(async (req, res) => {
     const handled = await handleInstagramRoute(subpath, req, res, { requestId });
     if (handled !== null) return;
     return send(res, 404, { code: 'NOT_FOUND', message: 'No such Instagram route.' });
+  }
+
+  for (const [prefix, handler] of [['/googledrive', handleGoogleDriveRoute], ['/onedrive', handleOneDriveRoute]]) {
+    if (url.pathname.startsWith(`${prefix}/`)) {
+      if (!verifyInternalSecret(req, INTERNAL_SECRET)) {
+        return send(res, 401, { code: 'INTERNAL_UNAUTHORIZED', message: 'Missing or invalid internal service secret.' });
+      }
+      const subpath = url.pathname.slice(prefix.length);
+      const handled = await handler(subpath, req, res, { isHttps: process.env.NODE_ENV === 'production' });
+      if (handled !== null) return;
+      return send(res, 404, { code: 'NOT_FOUND', message: 'No such file-import route.' });
+    }
   }
 
   if (url.pathname.startsWith('/youtube/')) {
