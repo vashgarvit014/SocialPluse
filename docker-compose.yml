@@ -339,7 +339,6 @@ services:
       ONEDRIVE_REDIRECT_URI: ${ONEDRIVE_REDIRECT_URI:-https://socialpulse.dotstark.tech/api/onedrive/callback}
       ONEDRIVE_TENANT: ${ONEDRIVE_TENANT:-common}
       ONEDRIVE_ENABLED: ${ONEDRIVE_ENABLED:-false}
-      MEDIA_SERVICE_URL: ${MEDIA_SERVICE_URL:-http://media-service:4004}
     depends_on:
       db:
         condition: service_healthy
