@@ -32,6 +32,35 @@ type ConnectPlatformsProps = {
   PlatformIcon: ({ platform, size }: { platform: string; size?: number }) => React.JSX.Element;
 };
 
+// Supplied brand artwork, same assets the studio wizard already uses. If an
+// image ever fails to load the glyph PlatformIcon shows instead, so a missing
+// file degrades to the old look rather than an empty tile.
+const BRAND_IMGS: Record<string, string> = {
+  linkedin: '/brand-icons/linkedin.webp',
+  facebook: '/brand-icons/facebook.png',
+  instagram: '/brand-icons/instagram.png',
+  whatsapp: '/brand-icons/whatsapp.png',
+  youtube: '/brand-icons/youtube.svg',
+  canva: '/brand-icons/canva.svg',
+};
+
+function BrandMark({ platform, size = 26, fallback }: { platform: string; size?: number; fallback: React.ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  const src = BRAND_IMGS[platform];
+  if (!src || failed) return <>{fallback}</>;
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      width={size}
+      height={size}
+      onError={() => setFailed(true)}
+      style={{ width: size, height: size, objectFit: 'contain', display: 'block' }}
+    />
+  );
+}
+
 function StatusPill({ status }: { status: 'connected' | 'disconnected' | 'connecting' | 'attention' | 'error' | 'reconnect' }) {
   const map: Record<string, { bg: string; color: string; border: string; dot: string; label: string }> = {
     connected: { bg: '#ecfdf5', color: '#059669', border: '#a7f3d0', dot: '#10b981', label: 'Connected' },
@@ -147,7 +176,7 @@ export default function ConnectPlatforms(p: ConnectPlatformsProps) {
         {/* LinkedIn */}
         <div className={`cp-card ${linkedinAcc ? 'cp-card-connected' : ''}`} style={{ backgroundColor: '#fff', borderRadius: 18, border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 320 }}>
           <div style={{ padding: '18px 20px', display: 'flex', alignItems: 'flex-start', gap: 14, borderBottom: '1px solid #f1f5f9' }}>
-            <div style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#0A66C2', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: linkedinAcc ? '0 4px 12px rgba(10,102,194,0.25)' : 'none' }}><p.PlatformIcon platform="linkedin" size={20} /></div>
+            <div style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#0A66C2', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: linkedinAcc ? '0 4px 12px rgba(10,102,194,0.25)' : 'none' }}><BrandMark platform="linkedin" fallback={<p.PlatformIcon platform="linkedin" size={20} />} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>LinkedIn</div>
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>Personal profile publishing</div>
@@ -186,7 +215,7 @@ export default function ConnectPlatforms(p: ConnectPlatformsProps) {
         {/* Facebook */}
         <div className={`cp-card ${fbAcc ? 'cp-card-connected' : ''}`} style={{ backgroundColor: '#fff', borderRadius: 18, border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 320 }}>
           <div style={{ padding: '18px 20px', display: 'flex', alignItems: 'flex-start', gap: 14, borderBottom: '1px solid #f1f5f9' }}>
-            <div style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#1877F2', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: fbAcc ? '0 4px 12px rgba(24,119,242,0.25)' : 'none' }}><p.PlatformIcon platform="facebook" size={20} /></div>
+            <div style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#1877F2', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: fbAcc ? '0 4px 12px rgba(24,119,242,0.25)' : 'none' }}><BrandMark platform="facebook" fallback={<p.PlatformIcon platform="facebook" size={20} />} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Facebook</div>
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>Page publishing via Login for Business</div>
@@ -220,7 +249,7 @@ export default function ConnectPlatforms(p: ConnectPlatformsProps) {
         {/* Instagram */}
         <div className={`cp-card ${igAcc ? 'cp-card-connected' : ''}`} style={{ backgroundColor: '#fff', borderRadius: 18, border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 320 }}>
           <div style={{ padding: '18px 20px', display: 'flex', alignItems: 'flex-start', gap: 14, borderBottom: '1px solid #f1f5f9' }}>
-            <div style={{ width: 48, height: 48, borderRadius: 14, background: 'linear-gradient(135deg,#E1306C,#833AB4)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: igAcc ? '0 4px 12px rgba(225,48,108,0.25)' : 'none' }}><p.PlatformIcon platform="instagram" size={20} /></div>
+            <div style={{ width: 48, height: 48, borderRadius: 14, background: 'linear-gradient(135deg,#E1306C,#833AB4)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: igAcc ? '0 4px 12px rgba(225,48,108,0.25)' : 'none' }}><BrandMark platform="instagram" fallback={<p.PlatformIcon platform="instagram" size={20} />} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Instagram</div>
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>Via Facebook Page</div>
@@ -255,7 +284,7 @@ export default function ConnectPlatforms(p: ConnectPlatformsProps) {
         {/* WhatsApp */}
         <div className={`cp-card ${p.whapiConnected ? 'cp-card-connected' : ''}`} style={{ backgroundColor: '#fff', borderRadius: 18, border: p.whapiConnected ? '1px solid #a7f3d0' : '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 360 }}>
           <div style={{ padding: '18px 20px', display: 'flex', alignItems: 'flex-start', gap: 14, borderBottom: '1px solid #f1f5f9', background: p.whapiConnected ? 'linear-gradient(180deg,#f0fdf4,#fff)' : '#fff' }}>
-            <div className={p.whapiConnected ? 'cp-pulse' : ''} style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#25D366', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0, boxShadow: p.whapiConnected ? '0 4px 12px rgba(37,211,102,0.25)' : 'none' }}>💬</div>
+            <div className={p.whapiConnected ? 'cp-pulse' : ''} style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#25D366', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0, boxShadow: p.whapiConnected ? '0 4px 12px rgba(37,211,102,0.25)' : 'none' }}><BrandMark platform="whatsapp" fallback={<span>&#128172;</span>} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>WhatsApp</div>
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>Direct messaging • Existing groups</div>
@@ -331,7 +360,7 @@ export default function ConnectPlatforms(p: ConnectPlatformsProps) {
         {/* YouTube — server-side feature flag + test-user allowlist */}
         <div className={`cp-card ${youtubeAcc ? 'cp-card-connected' : ''}`} style={{ backgroundColor: '#fff', borderRadius: 18, border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 320 }}>
           <div style={{ padding: '18px 20px', display: 'flex', alignItems: 'flex-start', gap: 14, borderBottom: '1px solid #f1f5f9' }}>
-            <div style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#FF0000', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: youtubeAcc ? '0 4px 12px rgba(255,0,0,.22)' : 'none' }}><p.PlatformIcon platform="youtube" size={20} /></div>
+            <div style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#FF0000', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: youtubeAcc ? '0 4px 12px rgba(255,0,0,.22)' : 'none' }}><BrandMark platform="youtube" fallback={<p.PlatformIcon platform="youtube" size={20} />} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>YouTube</div>
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>Videos, Shorts &amp; scheduling</div>
@@ -359,7 +388,7 @@ export default function ConnectPlatforms(p: ConnectPlatformsProps) {
         {/* Canva */}
         <div className={`cp-card ${p.canvaConnected ? 'cp-card-connected' : ''}`} style={{ backgroundColor: '#fff', borderRadius: 18, border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 320 }}>
           <div style={{ padding: '18px 20px', display: 'flex', alignItems: 'flex-start', gap: 14, borderBottom: '1px solid #f1f5f9' }}>
-            <div style={{ width: 48, height: 48, borderRadius: 14, background: 'linear-gradient(135deg,#00C4CC,#7C3AED)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontStyle: 'italic', fontFamily: 'Georgia, serif', flexShrink: 0, boxShadow: p.canvaConnected ? '0 4px 12px rgba(0,196,204,0.25)' : 'none' }}>C</div>
+            <div style={{ width: 48, height: 48, borderRadius: 14, background: 'linear-gradient(135deg,#00C4CC,#7C3AED)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontStyle: 'italic', fontFamily: 'Georgia, serif', flexShrink: 0, boxShadow: p.canvaConnected ? '0 4px 12px rgba(0,196,204,0.25)' : 'none' }}><BrandMark platform="canva" fallback={<span>C</span>} /></div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Canva</div>
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>Design integration</div>
