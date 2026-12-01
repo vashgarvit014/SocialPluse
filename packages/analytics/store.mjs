@@ -17,7 +17,7 @@ export function createAnalyticsStore(pool) {
              (id, user_id, platform, platform_post_id, published_post_id, title, published_at,
               captured_at, captured_date, views, likes, comments, shares, reach, impressions,
               availability, raw_provider_metrics)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8::date,$9,$10,$11,$12,$13,$14,$15,$16)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::timestamptz,($8::timestamptz)::date,$9,$10,$11,$12,$13,$14,$15,$16)
            ON CONFLICT (user_id, platform, platform_post_id, captured_date)
              DO UPDATE SET captured_at = EXCLUDED.captured_at, title = EXCLUDED.title,
                            published_at = COALESCE(EXCLUDED.published_at, analytics_post_metrics.published_at),
@@ -42,7 +42,7 @@ export function createAnalyticsStore(pool) {
       const { rowCount } = await pool.query(
         `INSERT INTO analytics_account_snapshots
            (id, user_id, platform, platform_account_id, captured_at, captured_date, followers, subscribers, views, raw_provider_metrics)
-         VALUES ($1,$2,$3,$4,$5,$5::date,$6,$7,$8,$9)
+         VALUES ($1,$2,$3,$4,$5::timestamptz,($5::timestamptz)::date,$6,$7,$8,$9)
          ON CONFLICT (user_id, platform, platform_account_id, captured_date)
            DO UPDATE SET captured_at = EXCLUDED.captured_at, followers = EXCLUDED.followers,
                          subscribers = EXCLUDED.subscribers, views = EXCLUDED.views,
